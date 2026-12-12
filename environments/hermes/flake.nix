@@ -123,6 +123,67 @@
       };
       toolPath = name: lib.makeBinPath (commonTools ++ (agentTools.${name} or [ ]));
 
+      # Agent catalog: one entry per ./agents/<profile>/agent.toml, plus the
+      # tools that profile really gets from the wrapper below. Routing (the
+      # architect, agent-dispatch) reads this instead of guessing profile
+      # names. The build fails on a manifest error, so a bad catalog never
+      # ships. Shipped as share/hermes-agents/agents.json and exported to
+      # every agent as $HERMES_AGENT_CATALOG.
+      agentManifests = lib.mapAttrs (name: _: lib.importTOML (./agents + "/${name}/agent.toml")) (
+        lib.filterAttrs (
+          name: type: type == "directory" && builtins.pathExists (./agents + "/${name}/agent.toml")
+        ) (builtins.readDir ./agents)
+      );
+      manifestKeys = [
+        "description"
+        "routable"
+        "good_for"
+        "avoid"
+      ];
+      checkManifest =
+        name: m:
+        let
+          unknown = lib.subtractLists manifestKeys (lib.attrNames m);
+        in
+        assert lib.assertMsg (
+          unknown == [ ]
+        ) "agents/${name}/agent.toml: unknown keys ${toString unknown} (allowed: ${toString manifestKeys})";
+        assert lib.assertMsg (lib.isString (
+          m.description or null
+        )) "agents/${name}/agent.toml: description must be a string";
+        assert lib.assertMsg (lib.isBool (
+          m.routable or null
+        )) "agents/${name}/agent.toml: routable must be true or false";
+        m;
+      toolInfo = p: {
+        name = lib.getName p;
+        version = lib.getVersion p;
+      };
+      agentCatalog =
+        let
+          withoutManifest = lib.subtractLists (lib.attrNames agentManifests) (lib.attrNames agentTools);
+        in
+        assert lib.assertMsg (
+          withoutManifest == [ ]
+        ) "agentTools has profiles without agents/<name>/agent.toml: ${toString withoutManifest}";
+        pkgs.writeTextDir "share/hermes-agents/agents.json" (
+          builtins.toJSON {
+            schema = 1;
+            agents = lib.mapAttrs (
+              name: m:
+              {
+                good_for = [ ];
+                avoid = [ ];
+              }
+              // checkManifest name m
+              // {
+                tools = map toolInfo (commonTools ++ (agentTools.${name} or [ ]));
+              }
+            ) agentManifests;
+          }
+        );
+      agentCatalogFile = "${agentCatalog}/share/hermes-agents/agents.json";
+
       # `hermes` that resolves the profile it runs as (-p/--profile, else the
       # profile in HERMES_HOME) and puts that profile's tools in front of PATH.
       # Agents spawn each other as `hermes -p <agent> ...` from their shell,
@@ -163,6 +224,7 @@
           export HERMES_AGENT_PATH
           export PATH="$HERMES_AGENT_PATH''${PATH:+:$PATH}"
           export HERMES_BIN="$self_bin/hermes"
+          export HERMES_AGENT_CATALOG=${agentCatalogFile}
           exec ${hermesWithPlugins}/bin/hermes "$@"
         '';
       };
@@ -173,6 +235,7 @@
         name = "hermes-agents";
         paths = [
           hermesAgentWrapper
+          agentCatalog
           hermesWithPlugins
         ];
       };
@@ -256,6 +319,7 @@
       packages.${system} = {
         default = hermes;
         inherit honcho-ai hermes-plugin-honcho hermesWithPlugins;
+        agent-catalog = agentCatalog;
       };
       formatter.${system} = formatter;
       devShells.${system} = agentShells // {
