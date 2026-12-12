@@ -8,8 +8,12 @@ set -euo pipefail
 SKILLS_DIR="${HERMES_GIT_DIR:-/opt/Git}/skills"
 HERMES_SKILLS="$HOME/.hermes/skills"
 
-# Profiles that exist in HERMES_HOME.
-PROFILES=(architect gateway coder gamedesigner qa investigator)
+# Every profile that exists in HERMES_HOME: a fixed list silently skipped
+# new agents (graphicsdesigner got no external_dirs and saw no shared skills).
+PROFILES=()
+for d in "$HOME"/.hermes/profiles/*/; do
+  [[ -d "$d" ]] && PROFILES+=("$(basename "$d")")
+done
 
 # --- global ~/.hermes/skills --------------------------------------------------
 mkdir -p "$HERMES_SKILLS"
