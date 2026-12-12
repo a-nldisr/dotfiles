@@ -20,6 +20,10 @@
 #   CONSUL_MCP_URL   (default http://localhost:8080/mcp)
 #   CONSUL_MCP_NAME  server key in config.yaml (default consul-mcp)
 #   HERMES_ROOT      (default ~/.hermes)
+#
+# Every profile also gets mcp_servers.<name>.tools.exclude set to
+# DISPATCHER_ONLY_TOOLS: the registry writes belong to agent-dispatch alone,
+# and one stray agent_register from an agent would rewrite a host's agent set.
 
 set -euo pipefail
 
@@ -33,6 +37,7 @@ MCP_NAME="${CONSUL_MCP_NAME:-consul-mcp}"
 HERMES_ROOT="${HERMES_ROOT:-$HOME/.hermes}"
 DISPATCH_ENV=/etc/agent-dispatch/dispatch.env
 TOKEN_VAR=CONSUL_MCP_TOKEN
+DISPATCHER_ONLY_TOOLS='["agent_register", "host_register"]'
 PROFILES=""
 REQUIRE=0
 
@@ -110,6 +115,7 @@ for p in $PROFILES; do
   # shellcheck disable=SC2016
   hermes -p "$p" config set "mcp_servers.$MCP_NAME.headers.Authorization" 'Bearer ${'"$TOKEN_VAR"'}' </dev/null >/dev/null
   hermes -p "$p" config set "mcp_servers.$MCP_NAME.enabled" true </dev/null >/dev/null
+  hermes -p "$p" config set "mcp_servers.$MCP_NAME.tools.exclude" "$DISPATCHER_ONLY_TOOLS" </dev/null >/dev/null
   set_env_var "$dir/.env" "$TOKEN_VAR" "$token"
   echo "  [$p] $MCP_NAME attached"
 done
