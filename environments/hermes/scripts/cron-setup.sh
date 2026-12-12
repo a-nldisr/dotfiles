@@ -8,7 +8,8 @@ echo "Registering Hermes cron jobs"
 # ---------------------------------------------------------------------------
 
 DEFAULT_SCHEDULE="5m"
-DEFAULT_WORKDIR="$HOME/Git"
+# Shared checkout used by every account (tgif + agents); see /opt/Git.
+DEFAULT_WORKDIR="${HERMES_GIT_DIR:-/opt/Git}"
 DEFAULT_DELIVER="local"
 
 # ---------------------------------------------------------------------------

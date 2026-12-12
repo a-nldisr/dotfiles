@@ -1,0 +1,107 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+#
+# Gufo environment: the inference servers Hermes' roles talk to. Run as a
+# sudo-capable user that owns the dotfiles checkout (not root: nix refuses a
+# repository owned by someone else). The servers themselves run as `agents`.
+#
+#   task setup     first time: build, install units + host files, download
+#                  models, start every server, check
+#   task deploy    after editing flake.nix: install units again, restart servers
+#   task check     unit state, port and busy/total sessions per server
+#
+# Servers (one per entry in flake.nix `profiles`):
+#   gufo-inkling          :8081  architect, coder      fallback for qa, investigator
+#   gufo-inkling-review   :8082  qa, investigator      fallback for architect, coder
+# Hermes reads those ports from environments/hermes/scripts/hermes-config-setup.sh;
+# after changing ports or roles run `task provision` there as the agents account.
+
+version: "3"
+
+# The server units come from the installed unit files (task activate writes
+# them from flake.nix), so start/stop/restart follow the flake's profiles.
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  setup:
+    desc: "First time: build, activate, download models, start all servers, check"
+    cmds:
+      - task: build
+      - task: activate
+      - task: models
+      - task: start
+      - task: check
+
+  deploy:
+    desc: "After editing flake.nix: build, install units again, restart all servers"
+    cmds:
+      - task: build
+      - task: activate
+      - task: restart
+      - task: check
+
+  build:
+    desc: "Build every server, the activation script and the checker"
+    cmds:
+      - nix build --no-link .#default
+
+  activate:
+    desc: "Install host files and units, enable autostart, remove units the flake dropped (sudo)"
+    cmds:
+      - nix run .#gufo-activate
+
+  models:
+    desc: "Download the models the profiles use (sudo, long on first run)"
+    cmds:
+      - sudo systemctl start gufo-model-sync.service
+      - systemctl status --no-pager --lines=3 gufo-model-sync.service || true
+
+  start:
+    desc: "Start every Gufo server"
+    vars:
+      UNITS:
+        sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
+    cmds:
+      - sudo systemctl start {{.UNITS}}
+      - task: wait
+
+  stop:
+    desc: "Stop every Gufo server (Hermes roles have no backend until start)"
+    vars:
+      UNITS:
+        sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
+    cmds:
+      - sudo systemctl stop {{.UNITS}}
+
+  restart:
+    desc: "Restart the servers one at a time, so each one's roles fail over to the other"
+    vars:
+      UNITS:
+        sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
+    cmds:
+      - for: { var: UNITS }
+        cmd: sudo systemctl restart {{.ITEM}} && task wait
+
+  wait:
+    desc: "Wait until every server answers (up to 3 minutes)"
+    cmds:
+      - |
+        for _ in $(seq 1 90); do
+          nix run .#gufo-check >/dev/null 2>&1 && exit 0
+          sleep 2
+        done
+        echo "gufo: a server did not come up; see: task logs" >&2
+        exit 1
+
+  check:
+    desc: "Unit state, port and busy/total sessions per server"
+    cmds:
+      - nix run .#gufo-check
+
+  logs:
+    desc: "Follow the logs of every Gufo server"
+    interactive: true
+    cmds:
+      - journalctl -f -u 'gufo-*'

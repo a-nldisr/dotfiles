@@ -1,0 +1,32 @@
+# vLLM worker pool: one OpenAI-compatible server for several Hermes agents.
+#
+# A user unit, symlinked from the dotfiles repo by `task link`
+# (scripts/vllm-ctl.sh link):
+#   ~/.config/systemd/user/vllm.service -> environments/vllm/systemd/vllm.service
+#   ~/.config/vllm/vllm-ctl             -> environments/vllm/scripts/vllm-ctl.sh
+# The script resolves its symlink back to the repo, loads vllm.env and runs
+# `vllm serve --config <VLLM_CONFIG>`. Nothing in this unit is machine-specific.
+#
+# Not enabled at boot on purpose (agent-dispatch may control it later).
+# Start by hand: systemctl --user start vllm. Needs linger, as the Hermes
+# gateway does, to keep running without a login session.
+
+[Unit]
+Description=vLLM OpenAI-compatible server (Hermes worker pool)
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=%h/.config/vllm/vllm-ctl serve
+# Blocks until /health answers, so `systemctl --user start` returns when the
+# API is ready and the journal records the load time.
+ExecStartPost=%h/.config/vllm/vllm-ctl wait
+# The first start downloads about 20 GB of weights.
+TimeoutStartSec=1800
+TimeoutStopSec=90
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

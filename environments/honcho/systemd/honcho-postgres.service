@@ -1,0 +1,23 @@
+[Unit]
+Description=Honcho PostgreSQL instance
+After=network.target
+
+[Service]
+Type=forking
+User=tgif
+
+Environment=PGDATA=/var/lib/honcho/pgdata
+Environment=PGPORT=5432
+Environment=PGHOST=127.0.0.1
+Environment=PGUSER=postgres
+Environment=PGDATABASE=honcho
+
+ExecStart=/usr/local/lib/honcho/pg.sh start
+ExecStop=/usr/local/lib/honcho/pg.sh stop
+ExecReload=/usr/local/lib/honcho/pg.sh reload
+
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=honcho.target

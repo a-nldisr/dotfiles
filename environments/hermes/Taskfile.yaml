@@ -1,0 +1,96 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+#
+# Hermes environment: one entry point per account. Run every task as the
+# account that will USE hermes (never root, never sudo): profiles, the
+# gateway user unit, and the MCP token all live in that account's home.
+#
+#   task setup            hermes + profiles + MCP + gateway (your account)
+#   task setup GATEWAY=false
+#                         same without a gateway (e.g. a second account that
+#                         gets its gateway elsewhere, like agent-dispatch's
+#                         runtime user via `task hermes:gateway` there)
+#
+# Layout per account:
+#   ~/.local/state/hermes-agent        out-link (GC root) of the pinned build
+#   ~/.local/bin/hermes                launcher, on PATH and in the gateway unit
+#   ~/.hermes/profiles/<name>/         rendered by scripts, never by hand
+#   ~/.hermes/profiles/<name>/.env     CONSUL_MCP_TOKEN (0600), bot tokens
+#   /opt/Git                           shared workspaces + skills for ALL accounts
+#                                      (dotfiles stay per account in ~/Git)
+#                                      (group agents, setgid, default ACLs;
+#                                      override with HERMES_GIT_DIR)
+#   ~/.config/systemd/user/hermes-gateway-<profile>.service(.d/10-launcher.conf)
+#
+# Manual, once, on ONE account only: messaging (`task messaging`). A bot
+# token has exactly one consumer.
+
+version: "3"
+
+vars:
+  GATEWAY: '{{.GATEWAY | default "true"}}'
+  GATEWAY_PROFILE: '{{.GATEWAY_PROFILE | default "architect"}}'
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  setup:
+    desc: "Full setup for the current account: install, profiles, MCP, gateway"
+    cmds:
+      - task: install
+      - task: linger
+      - task: provision
+      - task: check
+
+  install:
+    desc: "Build the pinned hermes and link ~/.local/bin/hermes"
+    cmds:
+      - bash scripts/hermes-install.sh
+
+  linger:
+    desc: "Let the gateway user unit run without a login session (sudo)"
+    status:
+      - test "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes
+    cmds:
+      - sudo loginctl enable-linger "$(id -un)"
+
+  provision:
+    desc: "Profiles, models, MCP, skills, agents, and (GATEWAY=true) the gateway unit"
+    env:
+      HERMES_GATEWAY: "{{.GATEWAY}}"
+    cmds:
+      - bash scripts/hermes-config-setup.sh
+
+  mcp:
+    desc: "(Re)attach the Consul MCP server to every profile (CONSUL_MCP_TOKEN / _FILE / pass)"
+    cmds:
+      - bash scripts/hermes-mcp-setup.sh --require
+
+  gateway:
+    desc: "(Re)install this account's gateway user unit ({{.GATEWAY_PROFILE}}) with the launcher drop-in"
+    cmds:
+      - bash scripts/hermes-gateway-setup.sh --profile {{.GATEWAY_PROFILE}}
+
+  messaging:
+    desc: "Interactive: connect Telegram/Slack to {{.GATEWAY_PROFILE}}, then restart its gateway"
+    interactive: true
+    cmds:
+      - hermes -p {{.GATEWAY_PROFILE}} gateway setup
+      - task: gateway
+
+  check:
+    desc: "Show what this account has: launcher, profiles, MCP servers, gateway"
+    cmds:
+      - cmd: |
+          set -u
+          echo "account: $(id -un)"
+          echo "hermes:  $(readlink -f "$HOME/.local/bin/hermes" 2>/dev/null || echo MISSING)"
+          for d in "$HOME"/.hermes/profiles/*/; do
+            p=$(basename "$d")
+            mcp=$(hermes -p "$p" mcp list </dev/null 2>/dev/null | awk 'NR>2 && NF {print $1}' | tr '\n' ' ')
+            echo "profile: $p  mcp: ${mcp:-none}"
+          done
+          ls /etc/systemd/system/hermes-gateway*.service 2>/dev/null \
+            && echo "WARNING: system-scope gateway units above break other accounts" >&2 || true
+          systemctl --user --no-pager list-units 'hermes-gateway*' 2>/dev/null | head -n 5

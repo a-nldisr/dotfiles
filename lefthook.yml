@@ -1,0 +1,15 @@
+# Linting-only lefthook config (added on chore/cleanup-dotfiles).
+# Does NOT install hooks — run `lefthook install` manually if wanted.
+# Note: bin/validate-envs.sh is intentionally NOT wired here. It mutates the
+# worktree (creates missing .envrc files and `git add`s them) and is already
+# present in .pre-commit-config.yaml; wiring it into lefthook would silently
+# stage/create files on every commit.
+pre-commit:
+  parallel: true
+  commands:
+    shellcheck:
+      glob: "*.sh"
+      run: nix develop -c shellcheck {staged_files}
+    nixfmt:
+      glob: "*.nix"
+      run: nix develop -c nixfmt --check {staged_files}

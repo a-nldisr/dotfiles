@@ -1,0 +1,244 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  PGDATA: '{{.PGDATA | default "./pgdata"}}'
+  PGHOST: '{{.PGHOST | default "127.0.0.1"}}'
+  PGPORT: '{{.PGPORT | default "5432"}}'
+  PGUSER: '{{.PGUSER | default "postgres"}}'
+  PGDATABASE: '{{.PGDATABASE | default "honcho"}}'
+  PG_LOG: "./pgdata/pg.log"
+  HONCHO_REPO: "https://github.com/plastic-labs/honcho.git"
+  VAR_DIR: "/var/lib/honcho"
+  SCRIPT_DIR: "/usr/local/lib/honcho"
+  SYSTEMD_DIR: "/etc/systemd/system"
+
+tasks:
+
+  setup:
+    desc: "First-time setup: fetch source, init DB, install deps, run migrations, pull embedding model"
+    cmds:
+      - task: src:fetch
+      - task: db:init
+      - task: db:start
+      - task: db:create
+      - task: deps:install
+      - task: db:migrate
+      - task: ollama:pull
+
+  up:
+    desc: "Start postgres then run api and deriver separately"
+    cmds:
+      - task: db:start
+      - echo "Services up. Now run in separate terminals:"
+      - echo "  task api"
+      - echo "  task deriver"
+
+  down:
+    desc: "Stop all background services"
+    cmds:
+      - task: db:stop
+
+  reset:
+    desc: "Wipe and recreate the database (deps must already be installed via task setup)"
+    prompt: "This will DELETE all honcho data in ./pgdata. Are you sure?"
+    cmds:
+      - task: db:stop
+      - rm -rf ./pgdata
+      - task: db:init
+      - task: db:start
+      - task: db:create
+      - task: db:migrate
+
+  src:fetch:
+    desc: "Fetch honcho source into current directory (skips if pyproject.toml exists)"
+    status:
+      - test -f pyproject.toml
+    cmds:
+      - tmp=$(mktemp -d) && git clone --depth=1 {{.HONCHO_REPO}} "$tmp" && cp -rn "$tmp/." . && rm -rf "$tmp" && echo "Honcho source fetched."
+
+  src:update:
+    desc: "Pull latest honcho source (overwrites honcho files, skips owned files)"
+    cmds:
+      - tmp=$(mktemp -d) && git clone --depth=1 {{.HONCHO_REPO}} "$tmp" && rm -f "$tmp/.envrc" "$tmp/flake.nix" "$tmp/flake.lock" "$tmp/Taskfile.yml" "$tmp/Taskfile.yaml" "$tmp/.gitignore" && cp -r "$tmp/." . && rm -rf "$tmp" && echo "Honcho source updated."
+
+  api:
+    desc: "Run the FastAPI server (dev mode with reload)"
+    cmds:
+      - uv run fastapi dev src/main.py
+
+  deriver:
+    desc: "Run the background deriver worker"
+    cmds:
+      - uv run python -m src.deriver
+
+  db:init:
+    desc: "Initialise a fresh PostgreSQL data directory"
+    status:
+      - test -d {{.PGDATA}}/global
+    cmds:
+      - initdb --pgdata={{.PGDATA}} --username={{.PGUSER}} --auth=trust --no-instructions
+      - echo "listen_addresses = '127.0.0.1'" >> {{.PGDATA}}/postgresql.conf
+      - echo "port = {{.PGPORT}}" >> {{.PGDATA}}/postgresql.conf
+      - echo "unix_socket_directories = '$(pwd)/{{.PGDATA}}'" >> {{.PGDATA}}/postgresql.conf
+
+  db:start:
+    desc: "Start PostgreSQL (background)"
+    status:
+      - pg_ctl status -D {{.PGDATA}} | grep -q "server is running"
+    cmds:
+      - pg_ctl start -D {{.PGDATA}} -l {{.PG_LOG}} -w
+      - echo "PostgreSQL started (log -> {{.PG_LOG}})"
+
+  db:stop:
+    desc: "Stop PostgreSQL gracefully"
+    cmds:
+      - pg_ctl stop -D {{.PGDATA}} -m fast || true
+
+  db:create:
+    desc: "Create the honcho database and enable the vector extension"
+    status:
+      - psql -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} -lqt | cut -d'|' -f1 | grep -qw {{.PGDATABASE}}
+    cmds:
+      - createdb -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} {{.PGDATABASE}}
+      - psql -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} -d {{.PGDATABASE}} -c "CREATE EXTENSION IF NOT EXISTS vector;"
+      - echo "Database '{{.PGDATABASE}}' ready with pgvector."
+
+  db:migrate:
+    desc: "Run alembic migrations and configure embedding dimensions"
+    cmds:
+      - uv run alembic upgrade head
+      - uv run python scripts/configure_embeddings.py
+
+  db:psql:
+    desc: "Open a psql shell to the honcho database"
+    cmds:
+      - psql -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} -d {{.PGDATABASE}}
+
+  db:status:
+    desc: "Show PostgreSQL status"
+    cmds:
+      - pg_ctl status -D {{.PGDATA}}
+
+  deps:install:
+    desc: "Install Python dependencies via uv"
+    cmds:
+      - uv sync
+
+  deps:update:
+    desc: "Update all deps and regenerate lockfile"
+    cmds:
+      - uv sync --upgrade
+
+  ollama:pull:
+    desc: "Pull the embedding model used by honcho (nomic-embed-text)"
+    cmds:
+      - ollama pull nomic-embed-text
+      - echo "qwen3:32b should already be pulled. Skipping."
+
+  ollama:check:
+    desc: "Verify Ollama models needed by honcho are available"
+    cmds:
+      - ollama list
+
+  systemd:install:
+    desc: "Install scripts and units system-wide, init /var/lib/honcho, enable services"
+    cmds:
+      - task: systemd:scripts
+      - task: systemd:units
+      - task: systemd:var
+      - task: systemd:env
+      - sudo systemctl daemon-reload
+      - sudo systemctl enable honcho.target honcho-postgres.service honcho-api.service honcho-deriver.service
+
+  systemd:upgrade:
+    desc: "Regenerate system wrappers after a Nix flake update"
+    cmds:
+      - task: systemd:scripts
+      - sudo systemctl restart honcho-postgres.service honcho-api.service honcho-deriver.service
+
+  systemd:scripts:
+    desc: "Copy wrapper scripts to /usr/local/lib/honcho, generate pg_ctl wrapper"
+    vars:
+      PG_CTL:
+        sh: readlink -f $(which pg_ctl)
+    cmds:
+      - sudo mkdir -p {{.SCRIPT_DIR}}
+      - sudo cp honcho-scripts/pg.sh {{.SCRIPT_DIR}}/
+      - sudo cp honcho-scripts/honcho-api.sh {{.SCRIPT_DIR}}/
+      - sudo cp honcho-scripts/honcho-deriver.sh {{.SCRIPT_DIR}}/
+      - sudo chmod +x {{.SCRIPT_DIR}}/*.sh
+      - echo '#!/bin/bash' | sudo tee /usr/local/bin/pg_ctl > /dev/null
+      - echo 'exec "{{.PG_CTL}}" "$@"' | sudo tee -a /usr/local/bin/pg_ctl > /dev/null
+      - sudo chmod +x /usr/local/bin/pg_ctl
+      - echo "Scripts installed to {{.SCRIPT_DIR}}, pg_ctl wrapper -> {{.PG_CTL}}"
+
+  systemd:units:
+    desc: "Copy systemd unit files to /etc/systemd/system"
+    cmds:
+      - sudo cp systemd/honcho.target {{.SYSTEMD_DIR}}/
+      - sudo cp systemd/honcho-postgres.service {{.SYSTEMD_DIR}}/
+      - sudo cp systemd/honcho-api.service {{.SYSTEMD_DIR}}/
+      - sudo cp systemd/honcho-deriver.service {{.SYSTEMD_DIR}}/
+      - echo "Units installed to {{.SYSTEMD_DIR}}"
+
+  systemd:var:
+    desc: "Create /var/lib/honcho and initialise postgres there"
+    status:
+      - test -d {{.VAR_DIR}}/pgdata/global
+    cmds:
+      - sudo mkdir -p {{.VAR_DIR}}
+      - sudo chown $(whoami) {{.VAR_DIR}}
+      - initdb --pgdata={{.VAR_DIR}}/pgdata --username={{.PGUSER}} --auth=trust --no-instructions
+      - echo "listen_addresses = '127.0.0.1'" >> {{.VAR_DIR}}/pgdata/postgresql.conf
+      - echo "port = {{.PGPORT}}" >> {{.VAR_DIR}}/pgdata/postgresql.conf
+      - echo "unix_socket_directories = '{{.VAR_DIR}}/pgdata'" >> {{.VAR_DIR}}/pgdata/postgresql.conf
+      - pg_ctl start -D {{.VAR_DIR}}/pgdata -l {{.VAR_DIR}}/pgdata/pg.log -w
+      - createdb -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} {{.PGDATABASE}} || true
+      - psql -h {{.PGHOST}} -p {{.PGPORT}} -U {{.PGUSER}} -d {{.PGDATABASE}} -c "CREATE EXTENSION IF NOT EXISTS vector;" || true
+      - pg_ctl stop -D {{.VAR_DIR}}/pgdata -m fast
+      - echo "{{.VAR_DIR}}/pgdata initialised."
+
+  systemd:env:
+    desc: "Generate /var/lib/honcho/.env.systemd from current environment"
+    vars:
+      VENV_DIR:
+        sh: echo "$(pwd)/.venv"
+      STDCXX:
+        sh: dirname $(ldd $(pwd)/.venv/lib/python3.11/site-packages/numpy/_core/_multiarray_umath.cpython-311-x86_64-linux-gnu.so 2>/dev/null | grep stdc | awk '{print $3}')
+    cmds:
+      - printenv | grep -E '^(DB_|AUTH_|LLM_|DERIVER_|DIALECTIC_|SUMMARY_|DREAM_|EMBED_|EMBEDDING_|VECTOR_|CACHE_|SENTRY_|METRICS_|TELEMETRY_|LOG_|PGHOST|PGPORT|PGUSER|PGDATABASE)' | sort > /tmp/honcho.env.systemd
+      - echo "PGDATA={{.VAR_DIR}}/pgdata" >> /tmp/honcho.env.systemd
+      - echo "UV_PROJECT_ENVIRONMENT={{.VENV_DIR}}" >> /tmp/honcho.env.systemd
+      - echo "UV_NO_WORKSPACE=1" >> /tmp/honcho.env.systemd
+      - echo "LD_LIBRARY_PATH={{.STDCXX}}" >> /tmp/honcho.env.systemd
+      - sudo mv /tmp/honcho.env.systemd {{.VAR_DIR}}/.env.systemd
+      - sudo chmod 600 {{.VAR_DIR}}/.env.systemd
+      - echo "Generated {{.VAR_DIR}}/.env.systemd"
+
+  systemd:start:
+    desc: "Start all honcho services"
+    cmds:
+      - sudo systemctl start honcho.target
+
+  systemd:stop:
+    desc: "Stop all honcho services"
+    cmds:
+      - sudo systemctl stop honcho.target
+
+  systemd:status:
+    desc: "Show systemd status for all honcho units"
+    cmds:
+      - systemctl status honcho-postgres.service honcho-api.service honcho-deriver.service
+
+  systemd:logs:
+    desc: "Follow logs for all honcho units"
+    cmds:
+      - journalctl -f -u honcho-postgres.service -u honcho-api.service -u honcho-deriver.service
+
+  status:
+    desc: "Show status of all services"
+    cmds:
+      - pg_ctl status -D {{.PGDATA}} || true
+      - ollama ps || true
+      - curl -sf http://localhost:8000/health | python3 -m json.tool || echo "honcho api not running"

@@ -1,0 +1,6 @@
+[Unit]
+Description=Honcho memory infrastructure
+After=network.target
+
+[Install]
+WantedBy=multi-user.target

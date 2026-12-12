@@ -88,11 +88,131 @@
         doCheck = false;
       };
 
-      hermes = hermesBase.override {
+      hermesWithPlugins = hermesBase.override {
         extraPythonPackages = [
           honcho-ai
           hermes-plugin-honcho
         ];
+      };
+
+      # Per-agent toolsets. A Hermes profile is only a config directory; this
+      # is where an agent gets the binaries it may run. Every agent gets
+      # commonTools; agentTools adds extras per profile name (the directory
+      # under ~/.hermes/profiles, and under ./agents).
+      #
+      # This decides what is on PATH. It is not an isolation boundary: an
+      # agent can still call any absolute path on the host.
+      #
+      # Upstream's wrapper puts its own ffmpeg *after* the inherited PATH
+      # (--suffix), so a host ffmpeg wins or, in a stripped environment, none
+      # is found. Putting it in front makes every agent use the same pinned,
+      # complete build (ffmpeg + ffprobe) on every host.
+      commonTools = [
+        pkgs.ffmpeg
+        pkgs.ripgrep
+      ];
+      agentTools = {
+        # Headless use: `blender -b file.blend --python script.py`. Cycles on
+        # the CPU works anywhere; Eevee and GPU rendering need the host's
+        # GL/EGL drivers, which Nix's Blender cannot see on a non-NixOS host.
+        graphicsdesigner = [
+          pkgs.blender
+          pkgs.imagemagick
+          pkgs.inkscape
+        ];
+      };
+      toolPath = name: lib.makeBinPath (commonTools ++ (agentTools.${name} or [ ]));
+
+      # `hermes` that resolves the profile it runs as (-p/--profile, else the
+      # profile in HERMES_HOME) and puts that profile's tools in front of PATH.
+      # Agents spawn each other as `hermes -p <agent> ...` from their shell,
+      # and Hermes's own dispatcher runs $HERMES_BIN, so both routes come back
+      # through this wrapper and every child gets its own toolset. The block a
+      # parent prepended is removed first, so a child never inherits Blender
+      # from a graphicsdesigner parent.
+      hermesAgentWrapper = pkgs.writeShellApplication {
+        name = "hermes";
+        text = ''
+          profile=""
+          case "''${HERMES_HOME:-}" in
+            */profiles/*) profile="''${HERMES_HOME##*/profiles/}"; profile="''${profile%%/*}" ;;
+          esac
+          prev=""
+          for arg in "$@"; do
+            case "$prev" in -p|--profile) profile="$arg" ;; esac
+            case "$arg" in --profile=*) profile="''${arg#--profile=}" ;; esac
+            prev="$arg"
+          done
+
+          case "$profile" in
+          ${
+            lib.concatStrings (
+              lib.mapAttrsToList (name: _: "  ${name}) tools=${toolPath name} ;;\n") agentTools
+            )
+          }  *) tools=${toolPath ""} ;;
+          esac
+
+          self_bin="$(dirname "$(readlink -f "''${BASH_SOURCE[0]}")")"
+          if [ -n "''${HERMES_AGENT_PATH:-}" ]; then
+            PATH=":$PATH:"
+            PATH="''${PATH//:$HERMES_AGENT_PATH:/:}"
+            PATH="''${PATH#:}"
+            PATH="''${PATH%:}"
+          fi
+          HERMES_AGENT_PATH="$self_bin:$tools"
+          export HERMES_AGENT_PATH
+          export PATH="$HERMES_AGENT_PATH''${PATH:+:$PATH}"
+          export HERMES_BIN="$self_bin/hermes"
+          exec ${hermesWithPlugins}/bin/hermes "$@"
+        '';
+      };
+
+      # The package everything installs: the wrapper's bin/hermes first, the
+      # rest (hermes-acp, share/, ui-tui) from the plugin build.
+      hermes = pkgs.symlinkJoin {
+        name = "hermes-agents";
+        paths = [
+          hermesAgentWrapper
+          hermesWithPlugins
+        ];
+      };
+
+      # `nix run .#<agent> -- <args>` runs that profile with its toolset;
+      # `nix develop .#<agent>` opens a shell with the same tools to try them.
+      agentApps = lib.mapAttrs (name: _: {
+        type = "app";
+        program = "${pkgs.writeShellScript "hermes-${name}" ''
+          exec ${hermes}/bin/hermes -p ${name} "$@"
+        ''}";
+      }) agentTools;
+      agentShells = lib.mapAttrs (
+        name: _:
+        pkgs.mkShell {
+          packages = [ hermes ] ++ commonTools ++ agentTools.${name};
+        }
+      ) agentTools;
+
+      # The gateway's drop-in (10-nix-wrapper.conf) runs
+      # ~/.local/state/nix/profiles/<nixProfile>/bin/hermes. Nothing updates that
+      # profile on its own: `nix run .#switch` points it at this build and
+      # restarts the unit. Earlier builds stay as profile generations for rollback.
+      gateway = rec {
+        nixProfile = "hermes";
+        hermesProfile = "architect";
+        unit = "hermes-gateway-${hermesProfile}.service";
+      };
+
+      # Uses the host's nix and systemctl on purpose: the profile and the
+      # systemd user manager belong to the host, not to nixpkgs.
+      gatewaySwitch = pkgs.writeShellApplication {
+        name = "hermes-gateway-switch";
+        text = ''
+          profile="$HOME/.local/state/nix/profiles/${gateway.nixProfile}"
+          nix build --no-link --profile "$profile" ${hermes}
+          systemctl --user daemon-reload
+          systemctl --user restart ${gateway.unit}
+          echo "${gateway.unit} now runs $(readlink -f "$profile")"
+        '';
       };
 
       # `nix fmt` formats only the tracked .nix files of this flake. The flake
@@ -115,7 +235,7 @@
       };
     in
     {
-      apps.${system} = {
+      apps.${system} = agentApps // {
         # Points at the overridden package; upstream's app would bypass the plugin.
         default = {
           type = "app";
@@ -128,20 +248,27 @@
             exec ${pkgs.bash}/bin/bash ${./scripts/hermes-skills-setup.sh}
           ''}/bin/hermes-skills-setup";
         };
+        switch = {
+          type = "app";
+          program = lib.getExe gatewaySwitch;
+        };
       };
       packages.${system} = {
         default = hermes;
-        inherit honcho-ai hermes-plugin-honcho;
+        inherit honcho-ai hermes-plugin-honcho hermesWithPlugins;
       };
       formatter.${system} = formatter;
-      devShells.${system}.default = pkgs.mkShell {
-        packages = [
-          hermes
-          nixfmt
-          pkgs.tmux
-          pkgs.neovim
-          pkgs.pass
-        ];
+      devShells.${system} = agentShells // {
+        default = pkgs.mkShell {
+          packages = [
+            hermes
+            nixfmt
+            pkgs.tmux
+            pkgs.neovim
+            pkgs.pass
+          ]
+          ++ commonTools;
+        };
       };
     };
 }

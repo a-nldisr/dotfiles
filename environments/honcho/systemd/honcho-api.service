@@ -1,0 +1,17 @@
+[Unit]
+Description=Honcho API server
+After=honcho-postgres.service
+Requires=honcho-postgres.service
+
+[Service]
+Type=simple
+User=tgif
+
+EnvironmentFile=/var/lib/honcho/.env.systemd
+
+ExecStart=/usr/local/lib/honcho/honcho-api.sh
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=honcho.target
