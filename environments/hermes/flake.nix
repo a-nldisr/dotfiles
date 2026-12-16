@@ -107,9 +107,16 @@
       # (--suffix), so a host ffmpeg wins or, in a stripped environment, none
       # is found. Putting it in front makes every agent use the same pinned,
       # complete build (ffmpeg + ffprobe) on every host.
+      #
+      # Every agent also gets Rust lint (`cargo clippy`) for repos whose
+      # pre-commit gate runs it: clippy works only through cargo, with the
+      # rustc it was built against.
       commonTools = [
         pkgs.ffmpeg
         pkgs.ripgrep
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.clippy
       ];
       agentTools = {
         # Headless use: `blender -b file.blend --python script.py`. Cycles on

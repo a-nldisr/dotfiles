@@ -36,6 +36,16 @@ declare -A BACKEND_STALE_KEYS=(
   [gufo-review]="model.ollama_num_ctx"
 )
 
+# Backends whose model reads images. Both Gufo servers load Inkling's vision
+# projector (`vision = true` in environments/gufo/flake.nix), so Hermes sends
+# attached images to the model as image parts and vision_analyze uses it.
+# Keep in step with the flake: a backend listed here without --mmproj fails
+# every image turn. Profiles on a backend not listed get supports_vision unset.
+declare -A BACKEND_VISION=(
+  [gufo]=true
+  [gufo-review]=true
+)
+
 # Hermes-level retries against the primary before switching to the fallback.
 # Hermes default is 3; 1 fails over quickly when a local server is down. The
 # next turn tries the primary again.
@@ -195,6 +205,12 @@ for profile in "${!PROFILE_MODELS[@]}"; do
   fi
   if [[ -v PROFILE_REASONING[$profile] ]]; then
     config_set "$profile" agent.reasoning_effort "${PROFILE_REASONING[$profile]}"
+  fi
+  # The fallback backend serves the same model, so one flag covers both.
+  if [[ -v BACKEND_VISION[${PROFILE_BACKEND[$profile]}] ]]; then
+    config_set "$profile" model.supports_vision "${BACKEND_VISION[${PROFILE_BACKEND[$profile]}]}"
+  else
+    config_unset "$profile" model.supports_vision
   fi
   config_set "$profile" fallback_providers    "$(profile_fallbacks "$profile")"
   config_set "$profile" agent.api_max_retries "$API_MAX_RETRIES"

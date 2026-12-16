@@ -1,8 +1,12 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 #
-# Gufo environment: the inference servers Hermes' roles talk to. Run as a
-# sudo-capable user that owns the dotfiles checkout (not root: nix refuses a
-# repository owned by someone else). The servers themselves run as `agents`.
+# Gufo environment: the inference servers Hermes' roles talk to. build,
+# activate and setup need a sudo-capable user that owns the dotfiles checkout
+# (not root: nix refuses a repository owned by someone else). start, stop,
+# restart, models, check and logs also work as `tgif` or `agents` without
+# sudo: a polkit rule (flake.nix `controllers`) lets both manage the units.
+# The servers themselves run as `agents`; both servers load the vision
+# projector, so requests may carry images.
 #
 #   task setup     first time: build, install units + host files, download
 #                  models, start every server, check
@@ -55,7 +59,7 @@ tasks:
   models:
     desc: "Download the models the profiles use (sudo, long on first run)"
     cmds:
-      - sudo systemctl start gufo-model-sync.service
+      - systemctl start gufo-model-sync.service
       - systemctl status --no-pager --lines=3 gufo-model-sync.service || true
 
   start:
@@ -64,7 +68,7 @@ tasks:
       UNITS:
         sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
     cmds:
-      - sudo systemctl start {{.UNITS}}
+      - systemctl start {{.UNITS}}
       - task: wait
 
   stop:
@@ -73,7 +77,7 @@ tasks:
       UNITS:
         sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
     cmds:
-      - sudo systemctl stop {{.UNITS}}
+      - systemctl stop {{.UNITS}}
 
   restart:
     desc: "Restart the servers one at a time, so each one's roles fail over to the other"
@@ -82,7 +86,7 @@ tasks:
         sh: ls /etc/systemd/system/gufo-*.service | xargs -n1 basename | grep -v model-sync | tr '\n' ' '
     cmds:
       - for: { var: UNITS }
-        cmd: sudo systemctl restart {{.ITEM}} && task wait
+        cmd: systemctl restart {{.ITEM}} && task wait
 
   wait:
     desc: "Wait until every server answers (up to 3 minutes)"

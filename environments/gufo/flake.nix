@@ -48,8 +48,12 @@
         cacheDiskBytes = 64 * 1024 * 1024 * 1024;
         # The servers and the model download run as this user.
         serviceUser = "agents";
-        # Users allowed to start, stop and restart the Gufo units without sudo.
-        controllers = [ serviceUser ];
+        # Users allowed to start, stop and restart the Gufo units without sudo
+        # (polkit rule below): the service account and the admin account.
+        controllers = [
+          serviceUser
+          "tgif"
+        ];
         # Users that join the shared group and get GPU access (for gufo bench and diagnose).
         users = [
           serviceUser
@@ -71,7 +75,7 @@
       profiles = {
         # Serves the architect and coder roles, and is the fallback for qa and
         # investigator. Each server loads the model (17.3 GiB: 16.4 weights +
-        # 0.6 mmproj + 0.3 dflash2) with N sessions of 131072 tokens each.
+        # 0.6 mmproj (vision) + 0.3 dflash2) with N sessions of 131072 tokens each.
         # Keep both within the unified pool: the host needs ~4 GiB on top, so
         # ~116 GiB is the practical ceiling, and session state grows with the
         # conversation (up to roughly 9 GiB per 131072-token session).
@@ -79,6 +83,8 @@
           model = "inkling-2-mini";
           port = 8081;
           speculative = "dflash2";
+          # Load the vision projector (mmproj) so requests may carry images.
+          vision = true;
           context = 131072;
           sessions = 8;
           # Explicit, so the two servers don't each claim half the free RAM.
@@ -94,6 +100,7 @@
           model = "inkling-2-mini";
           port = 8082;
           speculative = "dflash2";
+          vision = true;
           context = 131072;
           sessions = 4;
           cacheRamBytes = 8 * 1024 * 1024 * 1024;
@@ -171,6 +178,27 @@
           }
         );
 
+      # --mmproj for profiles with `vision = true`: the model's projector file,
+      # from the same manifest, inside the models directory. mkGufoServe has no
+      # argument for it, so it goes through extraArgs.
+      visionArgs =
+        profile:
+        let
+          entry = catalog.${profile.model};
+          component = lib.findFirst (
+            c: (c.role or null) == "mmproj"
+          ) (throw "gufo-env: ${profile.model} has no vision projector (mmproj)") (entry.components or [ ]);
+        in
+        lib.optionals (profile.vision or false) (
+          assert lib.assertMsg (
+            component.install != "optional"
+          ) "gufo-env: the mmproj of ${profile.model} is optional, so gufo model install skips it";
+          [
+            component.option
+            "${settings.modelsDir}/${profile.model}/${component.entry or (lib.head component.include)}"
+          ]
+        );
+
       serveArgs =
         name: profile:
         assert lib.assertMsg (builtins.hasAttr profile.model catalog)
@@ -187,10 +215,12 @@
           servedModelName = profile.servedModelName or profile.model;
           speculative = profile.speculative or null;
           cacheDisk = "${settings.cacheDir}/${name}";
-          extraArgs = lib.optionals (profile ? cacheRamBytes) [
-            "--cache-ram-bytes"
-            (toString profile.cacheRamBytes)
-          ];
+          extraArgs =
+            lib.optionals (profile ? cacheRamBytes) [
+              "--cache-ram-bytes"
+              (toString profile.cacheRamBytes)
+            ]
+            ++ visionArgs profile;
         }
         // draftArgs profile;
 
