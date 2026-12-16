@@ -1,0 +1,4 @@
+description = "Visual assets from the shell: sprites, textures, icons, renders and short clips, made with headless Blender, ImageMagick and Inkscape."
+routable = true
+good_for = ["sprites and sprite sheets", "textures", "icons and SVG", "3D renders (Cycles, CPU)", "GIF/video from frames"]
+avoid = ["GPU or Eevee rendering", "code changes", "game design decisions"]

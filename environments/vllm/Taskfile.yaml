@@ -1,0 +1,95 @@
+# vLLM worker pool: one vLLM server (Qwen3.6-35B-A3B) for several Hermes
+# agents. Run every task as the account that owns the user unit, never root.
+#
+#   task install          build vllm from the flake, GC-root at ~/.local/state/vllm
+#   task link             symlink unit + control script into ~/.config (not enabled)
+#   task start | stop | logs | status | mem
+#   task test             tool call + reasoning check
+#   task sleep [-- 1]     sleep mode (default level 2), memory freed
+#   task wake             wake up (reloads weights after level 2), timed
+#   task bench [-- 1 4 8] vllm bench serve; task bench-ollama; task table
+#
+# Values: vllm.env (machine) and config/*.yaml (serve settings).
+# Logic: scripts/vllm-ctl.sh, which the unit runs too.
+
+version: "3"
+
+vars:
+  CTL: '{{.TASKFILE_DIR}}/scripts/vllm-ctl.sh'
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  install:
+    desc: "Build vllm from the flake and GC-root it (the unit's VLLM_BIN)"
+    cmds:
+      - bash {{.CTL}} install
+
+  link:
+    desc: "Symlink the unit and control script into ~/.config (does not enable)"
+    cmds:
+      - bash {{.CTL}} link
+
+  setup:
+    desc: "install + link"
+    cmds:
+      - task: install
+      - task: link
+
+  start:
+    desc: "Start the vLLM user unit; returns when the API answers"
+    cmds:
+      - bash {{.CTL}} start
+
+  stop:
+    desc: "Stop the vLLM user unit"
+    cmds:
+      - bash {{.CTL}} stop
+
+  logs:
+    desc: "Follow the vLLM journal"
+    interactive: true
+    cmds:
+      - bash {{.CTL}} logs
+
+  status:
+    desc: "Unit state, served models, sleep state, max concurrency log line"
+    cmds:
+      - bash {{.CTL}} status
+
+  mem:
+    desc: "amdgpu VRAM and GTT use"
+    cmds:
+      - bash {{.CTL}} mem
+
+  test:
+    desc: "Chat completion with a tool: structured tool_calls, separate reasoning"
+    cmds:
+      - bash {{.CTL}} test
+
+  sleep:
+    desc: "POST /sleep (level 2 unless given after --) and report memory freed"
+    cmds:
+      - bash {{.CTL}} sleep {{.CLI_ARGS}}
+
+  wake:
+    desc: "POST /wake_up, reload weights, report the time taken"
+    cmds:
+      - bash {{.CTL}} wake
+
+  bench:
+    desc: "vllm bench serve, AMD shape, at concurrency 1 4 8 (or after --)"
+    cmds:
+      - bash {{.CTL}} bench {{.CLI_ARGS}}
+
+  bench-ollama:
+    desc: "Same benchmark against Ollama, one request at a time (loads the Ollama model)"
+    cmds:
+      - bash {{.CTL}} bench-ollama
+
+  table:
+    desc: "Markdown table of all saved benchmark results"
+    cmds:
+      - bash {{.CTL}} table

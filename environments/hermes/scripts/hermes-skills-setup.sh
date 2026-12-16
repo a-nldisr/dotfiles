@@ -4,11 +4,16 @@ set -euo pipefail
 # Hermes profile's skills dir, and register it as an external skills source
 # per profile. Idempotent.
 
-SKILLS_DIR="$HOME/Git/skills"
+# Shared checkout used by every account (tgif + agents); see /opt/Git.
+SKILLS_DIR="${HERMES_GIT_DIR:-/opt/Git}/skills"
 HERMES_SKILLS="$HOME/.hermes/skills"
 
-# Profiles that exist in HERMES_HOME.
-PROFILES=(architect coder qa investigator)
+# Every profile that exists in HERMES_HOME: a fixed list silently skipped
+# new agents (graphicsdesigner got no external_dirs and saw no shared skills).
+PROFILES=()
+for d in "$HOME"/.hermes/profiles/*/; do
+  [[ -d "$d" ]] && PROFILES+=("$(basename "$d")")
+done
 
 # --- global ~/.hermes/skills --------------------------------------------------
 mkdir -p "$HERMES_SKILLS"
@@ -45,6 +50,7 @@ for profile in "${PROFILES[@]}"; do
     fi
   done
 
-  hermes -p "$profile" config set skills.external_dirs "$SKILLS_DIR"
+  # Newer hermes requires a list here; a bare string is rejected.
+  hermes -p "$profile" config set skills.external_dirs "[\"$SKILLS_DIR\"]"
   echo "  [$profile] skills.external_dirs = $SKILLS_DIR"
 done

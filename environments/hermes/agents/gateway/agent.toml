@@ -1,0 +1,4 @@
+description = "Messaging front door (Telegram/Slack): talks to the user and hands work to the architect. Same role as the architect."
+routable = false
+good_for = ["conversations with the user", "intake"]
+avoid = ["receiving tasks from other agents"]

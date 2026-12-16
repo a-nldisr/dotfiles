@@ -1,0 +1,12 @@
+# Agent model for the architect and coder profiles (all accounts).
+# num_ctx is baked in because Hermes's num_ctx never reaches Ollama over the
+# OpenAI-compatible /v1 endpoint; keep model.context_length at 131072 to match.
+# num_batch 512 (Ollama otherwise launches llama-server with -b/-ub 2048):
+# benchmarked 2026-12-03 on this box with a 39k-token prompt —
+#   batch 2048: 71 GB loaded (51.5 GB compute buffer), prefill 161 tok/s
+#   batch  512: 30 GB loaded (12.9 GB compute buffer), prefill 188 tok/s
+# generation unchanged (~22.5 tok/s). Applied by scripts/ollama-models-setup.sh.
+FROM inkling-2-mini:26b-a5b-iq4_NL
+PARAMETER num_ctx 131072
+PARAMETER num_batch 512
+PARAMETER num_predict 16384

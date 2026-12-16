@@ -1,0 +1,48 @@
+# vLLM serve settings for Inkling 2 mini on the Hermes worker pool.
+# Passed as `vllm serve --config <this file>` by scripts/vllm-ctl.sh. Select it
+# with VLLM_CONFIG in vllm.env. Keep each key on one line as `key: value`;
+# vllm-ctl.sh reads host, port, model and served-model-name from here.
+#
+# Before the first start, check the checkpoint's config.json:
+#   architectures must be InklingForCausalLM or InklingForConditionalGeneration
+#   (registered in the locked vLLM nightly); anything else needs a newer
+#   nightly (`nix run .#lock -- --upgrade`).
+# Prefer a bf16 checkpoint on gfx1151: Inkling's ROCm MoE path takes bf16 or
+# Quark MXFP4, and MXFP4 runs in (slow) emulation here. Third-party int4
+# quants (AWQ/GPTQ/compressed-tensors) are unlikely to load: the Inkling
+# expert loader expects the official checkpoint layout.
+
+# TODO: set to the Hugging Face repo id of Inkling 2 mini.
+model: SET-ME/Inkling-2-mini
+# The name agents send as `model`.
+served-model-name: inkling-2-mini
+
+# Loopback only: /sleep and /wake_up (VLLM_SERVER_DEV_MODE) have no auth.
+host: 127.0.0.1
+port: 8000
+
+# Hermes needs at least 64K context.
+max-model-len: 65536
+max-num-seqs: 8
+# Share of the ~124 GiB unified pool reserved at startup. Size it from the
+# checkpoint: about 2 GiB per billion parameters in bf16, plus KV cache.
+# Check "Maximum concurrency for 65,536 tokens" in `task status` afterwards.
+gpu-memory-utilization: 0.30
+
+# Text only: skips the vision/audio towers when the checkpoint is the
+# multimodal InklingForConditionalGeneration.
+language-model-only: true
+enable-prefix-caching: true
+enable-chunked-prefill: true
+
+# Inkling's own parsers (both registered in the locked vLLM).
+enable-auto-tool-choice: true
+tool-call-parser: inkling
+reasoning-parser: inkling
+
+# /sleep and /wake_up; also needs VLLM_SERVER_DEV_MODE=1 (vllm.env). Not
+# tested with Inkling's short-conv caches; remove if sleep or wake fails.
+enable-sleep-mode: true
+
+# No graph capture to start with; try removing it once everything works.
+enforce-eager: true

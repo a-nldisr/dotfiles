@@ -1,0 +1,4 @@
+description = "Research: finds and checks facts from the web, docs and the codebase, and cites where they came from."
+routable = true
+good_for = ["web lookups", "version checks", "doc searches", "quick facts", "comparing options"]
+avoid = ["changing files"]
