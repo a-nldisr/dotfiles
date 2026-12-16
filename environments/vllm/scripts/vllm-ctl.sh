@@ -29,7 +29,7 @@ VLLM_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 export VLLM_DIR
 
 set -a
-# shellcheck source=../vllm.env
+# shellcheck source=../vllm.env disable=SC1091
 source "$VLLM_DIR/vllm.env"
 set +a
 
@@ -81,6 +81,7 @@ cmd_install() {
   need nix
   mkdir -p "$(dirname "$VLLM_OUT_LINK")"
   nix build "$VLLM_DIR#vllm" --out-link "$VLLM_OUT_LINK"
+  # shellcheck disable=SC2153 # set by vllm.env
   echo "$VLLM_BIN -> $(readlink -f "$VLLM_BIN")"
   "$VLLM_BIN" --version
 }

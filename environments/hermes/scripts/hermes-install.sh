@@ -37,7 +37,7 @@ ln -sfn "$OUT_LINK/bin/hermes" "$BIN_DIR/hermes"
 
 echo "hermes: $BIN_DIR/hermes -> $(readlink -f "$BIN_DIR/hermes")"
 version=$("$BIN_DIR/hermes" --version </dev/null 2>&1)
-printf '%s\n' "$version" | grep -m1 -i 'hermes agent' || printf '%s\n' "${version%%$'\n'*}"
+grep -m1 -i 'hermes agent' <<<"$version" || printf '%s\n' "${version%%$'\n'*}"
 
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;

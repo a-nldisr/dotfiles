@@ -587,8 +587,11 @@ run_fix() {
     if [[ -n "$users" ]]; then
       note "Leaving $base loaded: the gateway(s) of$users still use it."
     else
-      curl -fs --max-time 60 -d "{\"model\":\"$base\",\"keep_alive\":0}" "$ollama_root/api/generate" >/dev/null \
-        && info "Unloaded $base from GPU memory (still installed)." || warn "Could not unload $base."
+      if curl -fs --max-time 60 -d "{\"model\":\"$base\",\"keep_alive\":0}" "$ollama_root/api/generate" >/dev/null; then
+        info "Unloaded $base from GPU memory (still installed)."
+      else
+        warn "Could not unload $base."
+      fi
     fi
   fi
 
@@ -611,7 +614,7 @@ run_fix() {
   fi
 
   if [[ "$(systemctl --user show "$unit" -p LoadState --value 2>/dev/null || true)" == "loaded" ]]; then
-    systemctl --user restart "$unit" && info "Restarted $unit" || warn "Could not restart $unit."
+    if systemctl --user restart "$unit"; then info "Restarted $unit"; else warn "Could not restart $unit."; fi
   fi
 
   section "Rollback, if needed"
