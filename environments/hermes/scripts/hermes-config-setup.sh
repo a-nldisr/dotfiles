@@ -310,14 +310,6 @@ echo "Running skills setup"
 bash "$HERMES_SCRIPT_DIR/hermes-skills-setup.sh"
 
 # ---------------------------------------------------------------------------
-# Execute cron-setup to register cron jobs
-# ---------------------------------------------------------------------------
-
-echo "Running cron setup"
-bash "$HERMES_SCRIPT_DIR/cron-setup.sh"
-echo "  Cron jobs registered"
-
-# ---------------------------------------------------------------------------
 # Execute agent-setup to link agent .md files
 # ---------------------------------------------------------------------------
 
