@@ -127,6 +127,17 @@
           pkgs.imagemagick
           pkgs.inkscape
         ];
+        # Asset QA re-runs the documented renderer to check reproducibility
+        # and measures sprites with ImageMagick.
+        assetqa = [
+          pkgs.blender
+          pkgs.imagemagick
+        ];
+        # The Art Director never makes art: ImageMagick only, to inspect
+        # renders and build side-by-side comparison sheets. No Blender.
+        artdirector = [
+          pkgs.imagemagick
+        ];
       };
       toolPath = name: lib.makeBinPath (commonTools ++ (agentTools.${name} or [ ]));
 
