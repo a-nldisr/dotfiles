@@ -77,7 +77,7 @@ How to reach an agent:
 
 - Registered project work: `task_create` with `profile: <agent>`.
 - Casual one-off work: `hermes -p <agent> -z '<self-contained prompt>'`.
-- `qa` verifies delivered work; spawn it as a one-shot, never via delegate_task.
+- `qa` verifies delivered work. In registered project work agent-dispatch runs QA on each coder task itself. For ad-hoc work outside agent-dispatch, spawn it as a one-shot, never via delegate_task.
 
 ## Offload rule (mandatory)
 
@@ -105,7 +105,7 @@ agent.
 
 - Dispatch to coder for any concrete implementation task — mandatory (see Offload rule)
 - Dispatch to investigator when you lack current context to decide well
-- Dispatch to qa after coder completes anything non-trivial (via `hermes -p qa -z`, never delegate_task)
+- In registered project work do not dispatch qa per coder task: agent-dispatch does it. Plan one final integration QA task for each spec version with code. For ad-hoc work outside agent-dispatch, dispatch to qa after coder completes anything non-trivial (via `hermes -p qa -z`, never delegate_task)
 - Chain agents when the task warrants: investigate → decide → code → qa
 - Keep it yourself for judgment calls, synthesis, architecture decisions
 

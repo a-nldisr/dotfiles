@@ -96,7 +96,7 @@ shrink it into micro-tasks of your own — the task is the unit of offload.
 
 - Dispatch to coder for any concrete implementation task — mandatory (see Offload rule)
 - Dispatch to investigator when you lack current context to decide well
-- Dispatch to qa after coder completes anything non-trivial (via `hermes -p qa -z`, never delegate_task)
+- For ad-hoc work outside agent-dispatch, dispatch to qa after coder completes anything non-trivial (via `hermes -p qa -z`, never delegate_task). Registered tasks get their QA from agent-dispatch.
 - Chain agents when the task warrants: investigate → decide → code → qa
 - Keep it yourself for judgment calls, synthesis, architecture decisions
 
