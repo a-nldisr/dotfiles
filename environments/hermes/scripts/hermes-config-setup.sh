@@ -134,6 +134,8 @@ declare -A PROFILE_BACKEND=(
   [graphicsdesigner]=gufo
   [qa]=gufo-review
   [investigator]=gufo-review
+  [assetqa]=gufo-review
+  [artdirector]=gufo
 )
 # The backend a profile switches to when its own fails. It must serve the same
 # model at the same context (see PROFILE_CONTEXT).
@@ -145,6 +147,8 @@ declare -A PROFILE_FALLBACK=(
   [graphicsdesigner]=gufo-review
   [qa]=gufo
   [investigator]=gufo
+  [assetqa]=gufo
+  [artdirector]=gufo-review
 )
 # Gufo serves its model ID as-is.
 declare -A PROFILE_MODELS=(
@@ -155,6 +159,12 @@ declare -A PROFILE_MODELS=(
   [graphicsdesigner]="inkling-2-mini"
   [qa]="inkling-2-mini"
   [investigator]="inkling-2-mini"
+  [assetqa]="inkling-2-mini"
+  # Wanted: Qwen 35B-A3B. Gufo ships no such model, and a third server
+  # (~23 GiB weights + context) does not fit beside the two Inkling servers
+  # (~110 of 124 GiB in use). Until one replaces an Inkling server, the Art
+  # Director shares the existing gufo server: no extra memory.
+  [artdirector]="inkling-2-mini"
 )
 # PROFILE_CONTEXT must equal the window the backends really serve: the
 # context of both Gufo profiles in environments/gufo/flake.nix. A larger
@@ -168,6 +178,8 @@ declare -A PROFILE_CONTEXT=(
   [graphicsdesigner]=131072
   [qa]=131072
   [investigator]=131072
+  [assetqa]=131072
+  [artdirector]=131072
 )
 # Optional per profile: profiles without an entry keep Hermes' default.
 declare -A PROFILE_MAX_TOKENS=(
@@ -176,6 +188,7 @@ declare -A PROFILE_MAX_TOKENS=(
   [coder]=16384
   [gamedesigner]=16384
   [graphicsdesigner]=16384
+  [artdirector]=16384
 )
 declare -A PROFILE_REASONING=(
   [architect]=xhigh
@@ -183,6 +196,8 @@ declare -A PROFILE_REASONING=(
   [coder]=medium
   [gamedesigner]=xhigh
   [graphicsdesigner]=medium
+  [artdirector]=high
+  [assetqa]=medium
 )
 
 for profile in "${!PROFILE_MODELS[@]}"; do
@@ -296,6 +311,21 @@ config_set qa delegation.base_url               "$(profile_url qa)"
 config_set qa delegation.fallback_providers     "$(profile_fallbacks qa)"
 config_set qa delegation.max_spawn_depth        1
 config_set qa delegation.max_concurrent_children 2
+
+# ---------------------------------------------------------------------------
+# Art Director (building server) and Asset QA (review server): leaf
+# delegators. Both are sessions on the existing Gufo servers, never a new
+# server: the unified memory pool has no room for one. Tools: agentTools in flake.nix.
+# ---------------------------------------------------------------------------
+
+for profile in artdirector assetqa; do
+  echo "Configuring delegation for: $profile"
+  config_set "$profile" delegation.provider               custom
+  config_set "$profile" delegation.base_url               "$(profile_url "$profile")"
+  config_set "$profile" delegation.fallback_providers     "$(profile_fallbacks "$profile")"
+  config_set "$profile" delegation.max_spawn_depth        1
+  config_set "$profile" delegation.max_concurrent_children 1
+done
 
 # ---------------------------------------------------------------------------
 # Consul MCP: every profile. Token resolution and storage: see the script.

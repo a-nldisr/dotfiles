@@ -30,3 +30,6 @@ environments/honcho/*
 !environments/honcho/Taskfile.yaml
 !environments/honcho/honcho-scripts/
 !environments/honcho/systemd/
+
+# Agent worktrees: local state, never committed
+.worktrees/
