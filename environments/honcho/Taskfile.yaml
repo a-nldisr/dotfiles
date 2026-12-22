@@ -165,8 +165,8 @@ tasks:
     cmds:
       - sudo mkdir -p {{.SCRIPT_DIR}}
       - sudo cp honcho-scripts/pg.sh {{.SCRIPT_DIR}}/
-      - sudo cp honcho-scripts/honcho-api.sh {{.SCRIPT_DIR}}/
-      - sudo cp honcho-scripts/honcho-deriver.sh {{.SCRIPT_DIR}}/
+      - sed "s|@HONCHO_DIR@|{{.TASKFILE_DIR}}|" honcho-scripts/honcho-api.sh | sudo tee {{.SCRIPT_DIR}}/honcho-api.sh > /dev/null
+      - sed "s|@HONCHO_DIR@|{{.TASKFILE_DIR}}|" honcho-scripts/honcho-deriver.sh | sudo tee {{.SCRIPT_DIR}}/honcho-deriver.sh > /dev/null
       - sudo chmod +x {{.SCRIPT_DIR}}/*.sh
       - echo '#!/bin/bash' | sudo tee /usr/local/bin/pg_ctl > /dev/null
       - echo 'exec "{{.PG_CTL}}" "$@"' | sudo tee -a /usr/local/bin/pg_ctl > /dev/null
