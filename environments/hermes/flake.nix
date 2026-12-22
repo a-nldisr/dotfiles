@@ -2,7 +2,7 @@
   description = "My hermes wrapper";
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    hermes-agent.url = "github:NousResearch/hermes-agent";
+    hermes-agent.url = "github:NousResearch/hermes-agent/v1.0.8";
     # Honcho memory provider, pinned to the commit the Hermes plugin catalog reviewed.
     honcho-src = {
       url = "github:plastic-labs/honcho/e2d2aba182862deeb846e5cd4a30a41bce0ed82a";
