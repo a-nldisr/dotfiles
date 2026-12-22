@@ -1,0 +1,65 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1793540411,
+        "narHash": "sha256-fiPJ88izTVucjeo2EQ3jk4aWmLg03I1D4vxnX2QjEgE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "0bb2eedc20e4739f29e8045034f2828ad7054f8f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "pyproject-nix": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1793240426,
+        "narHash": "sha256-NPWgb6H4arnWyTKvYIys5U0xqd5QY74Z+lyTJA+7XGY=",
+        "owner": "pyproject-nix",
+        "repo": "pyproject.nix",
+        "rev": "bf7d4b1d6de61db02fd4e748395634f03006e5de",
+        "type": "github"
+      },
+      "original": {
+        "owner": "pyproject-nix",
+        "repo": "pyproject.nix",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "pyproject-nix": "pyproject-nix",
+        "strix-halo-vllm-toolbox": "strix-halo-vllm-toolbox"
+      }
+    },
+    "strix-halo-vllm-toolbox": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793630317,
+        "narHash": "sha256-KxWSkfsAbXkKLoT2WzfHSuh6IphI4Un8LtpSDh6Ofpw=",
+        "owner": "kyuz0",
+        "repo": "amd-strix-halo-vllm-toolboxes",
+        "rev": "d72470e180c14549b8f9fbbb4e84db31a76e18a9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "kyuz0",
+        "repo": "amd-strix-halo-vllm-toolboxes",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

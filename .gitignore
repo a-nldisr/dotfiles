@@ -13,3 +13,23 @@ Session.vim
 # Nix
 
 .direnv/
+# nix build out-links
+result
+result-*
+
+# Hermes: local flake backups and a flake pinned to a local checkout
+environments/hermes/flake.bckup-*
+environments/hermes/flake.local_ref_nix
+
+# Honcho: environments/honcho is a clone of upstream honcho (own .git,
+# pgdata/, .venv). Track only the files this repo owns.
+environments/honcho/*
+!environments/honcho/.envrc
+!environments/honcho/flake.nix
+!environments/honcho/flake.lock
+!environments/honcho/Taskfile.yaml
+!environments/honcho/honcho-scripts/
+!environments/honcho/systemd/
+
+# Agent worktrees: local state, never committed
+.worktrees/

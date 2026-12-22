@@ -1,0 +1,4 @@
+description = "Art Director: owns the visual bible, immutable art requirements, asset specifications, Reference Library and asset approvals for anchorless. Specifies, scores and directs; never creates artwork."
+routable = true
+good_for = ["visual bible and art standards", "asset specifications before production", "asset catalogue and families", "scoring and approving assets", "correction directions for graphicsdesigner", "visual drift reviews"]
+avoid = ["creating or editing any artwork, model, texture or render", "running Blender", "code changes", "technical asset inspection before QA"]

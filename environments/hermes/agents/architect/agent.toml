@@ -1,0 +1,6 @@
+# Agent manifest: what this profile is for. The flake adds the tools it has
+# (commonTools + agentTools) and builds one catalog from all manifests.
+description = "Orchestrator: turns a request into a spec and tasks, routes them to agents, and verifies the result."
+routable = false
+good_for = ["planning", "task breakdown", "routing", "integration checks"]
+avoid = ["doing implementation work itself"]

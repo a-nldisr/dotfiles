@@ -1,0 +1,4 @@
+description = "Read-only verification of delivered work against acceptance criteria; reports PASS/FAIL with concrete gaps."
+routable = true
+good_for = ["code review", "manifest validation", "API/UI testing", "acceptance checks"]
+avoid = ["fixing what it finds", "implementation"]

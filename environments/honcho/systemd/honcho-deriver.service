@@ -1,0 +1,17 @@
+[Unit]
+Description=Honcho deriver (background memory worker)
+After=honcho-postgres.service honcho-api.service
+Requires=honcho-postgres.service
+
+[Service]
+Type=simple
+User=tgif
+
+EnvironmentFile=/var/lib/honcho/.env.systemd
+
+ExecStart=/usr/local/lib/honcho/honcho-deriver.sh
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=honcho.target

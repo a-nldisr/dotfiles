@@ -1,0 +1,4 @@
+description = "2D game design: mechanics, levels, progression and design documents; delegates implementation and assets."
+routable = true
+good_for = ["game design documents", "mechanics and balancing", "level design", "progression"]
+avoid = ["writing game code", "producing art assets"]

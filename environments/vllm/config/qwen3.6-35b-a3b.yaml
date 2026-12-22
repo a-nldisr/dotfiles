@@ -1,0 +1,48 @@
+# vLLM serve settings for the Hermes worker pool: one server, several agents.
+# Passed as `vllm serve --config <this file>` by scripts/vllm-ctl.sh; every serve
+# setting lives here and nowhere else. scripts/vllm-ctl.sh reads host, port,
+# model and served-model-name from this file for its health, sleep and
+# benchmark commands, so keep each key on one line as `key: value`.
+
+# compressed-tensors, symmetric int4, group size 128: runs on gfx1151 through
+# vLLM's Triton MoE backend. Avoid FP8 (no native FP8 on RDNA3.5), MXFP4, NVFP4.
+model: amd/Qwen3.6-35B-A3B-w4a16-llmcompressor
+# The name agents send as `model`; Hermes profiles use it as their default.
+served-model-name: qwen3.6-35b-a3b
+
+# Loopback only: /sleep and /wake_up (VLLM_SERVER_DEV_MODE) have no auth.
+host: 127.0.0.1
+port: 8000
+
+# Hermes needs at least 64K context.
+max-model-len: 65536
+# Concurrent sequences, one per agent with headroom.
+max-num-seqs: 8
+# Share of the unified memory pool vLLM reserves at startup (the patched
+# amdsmi reports the GTT pool, about 124 GiB, as the total). 0.30 is about
+# 37 GiB: about 20 GiB of int4 weights plus KV cache for 8 x 64K tokens. The
+# reservation must be free when vLLM starts, so it does not fit next to the
+# ~82 GiB architect model in Ollama.
+gpu-memory-utilization: 0.30
+
+# Text only: skip the vision encoder and its memory.
+language-model-only: true
+enable-prefix-caching: true
+enable-chunked-prefill: true
+
+# Tool calls: auto tool choice needs a parser; Qwen3.6 uses qwen3_coder.
+enable-auto-tool-choice: true
+tool-call-parser: qwen3_coder
+# Keeps thinking out of `content`, in the separate reasoning field.
+reasoning-parser: qwen3
+
+# /sleep and /wake_up; also needs VLLM_SERVER_DEV_MODE=1 (vllm.env).
+enable-sleep-mode: true
+
+# No graph capture to start with: faster startup, fewer ROCm surprises.
+# Try removing it once everything works and compare in the benchmark.
+enforce-eager: true
+
+# Fastest or equal on every MoE model in the Strix Halo toolbox benchmarks
+# (same default as settings.serve in flake.nix).
+attention-backend: TRITON_ATTN

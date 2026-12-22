@@ -1,0 +1,4 @@
+description = "Implementation: writes and edits code and config, then hands the delivery to qa."
+routable = true
+good_for = ["code changes", "file edits", "Terraform", "Kubernetes", "Nix", "Go", "shell scripts"]
+avoid = ["visual assets", "open-ended research", "reviewing its own work"]
