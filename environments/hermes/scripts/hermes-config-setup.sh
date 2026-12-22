@@ -20,20 +20,26 @@ HERMES_GATEWAY="${HERMES_GATEWAY:-false}"
 # Each one is the other's fallback, so work continues when one server is down.
 GUFO_URL="${GUFO_URL:-http://127.0.0.1:8081/v1}"
 GUFO_REVIEW_URL="${GUFO_REVIEW_URL:-http://127.0.0.1:8082/v1}"
+# Qwen 4, for the art director. systemd starts it on the first request and
+# stops it when it is idle (agent-dispatch config, server 003, on-demand).
+GUFO_LARGE_URL="${GUFO_LARGE_URL:-http://127.0.0.1:8083/v1}"
 
 declare -A BACKEND_URL=(
   [gufo]="$GUFO_URL"
   [gufo-review]="$GUFO_REVIEW_URL"
+  [gufo-large]="$GUFO_LARGE_URL"
 )
 # Gufo ignores API keys; the key is a non-empty placeholder.
 declare -A BACKEND_API_KEY=(
   [gufo]=unused
   [gufo-review]=unused
+  [gufo-large]=unused
 )
 # Removes a key from profiles on a backend it belongs to.
 declare -A BACKEND_STALE_KEYS=(
   [gufo]="model.ollama_num_ctx"
   [gufo-review]="model.ollama_num_ctx"
+  [gufo-large]="model.ollama_num_ctx"
 )
 
 # Backends whose model reads images. Both Gufo servers load Inkling's vision
@@ -44,6 +50,7 @@ declare -A BACKEND_STALE_KEYS=(
 declare -A BACKEND_VISION=(
   [gufo]=true
   [gufo-review]=true
+  [gufo-large]=true
 )
 
 # Hermes-level retries against the primary before switching to the fallback.
@@ -135,10 +142,11 @@ declare -A PROFILE_BACKEND=(
   [qa]=gufo-review
   [investigator]=gufo-review
   [assetqa]=gufo-review
-  [artdirector]=gufo
+  [artdirector]=gufo-large
 )
 # The backend a profile switches to when its own fails. It must serve the same
-# model at the same context (see PROFILE_CONTEXT).
+# model at the same context (see PROFILE_CONTEXT). The art director has none:
+# no other server has its model, and a silent change of model is not wanted.
 declare -A PROFILE_FALLBACK=(
   [architect]=gufo-review
   [gateway]=gufo-review
@@ -148,7 +156,6 @@ declare -A PROFILE_FALLBACK=(
   [qa]=gufo
   [investigator]=gufo
   [assetqa]=gufo
-  [artdirector]=gufo-review
 )
 # Gufo serves its model ID as-is.
 declare -A PROFILE_MODELS=(
@@ -160,11 +167,7 @@ declare -A PROFILE_MODELS=(
   [qa]="inkling-2-mini"
   [investigator]="inkling-2-mini"
   [assetqa]="inkling-2-mini"
-  # Wanted: Qwen 35B-A3B. Gufo ships no such model, and a third server
-  # (~23 GiB weights + context) does not fit beside the two Inkling servers
-  # (~110 of 124 GiB in use). Until one replaces an Inkling server, the Art
-  # Director shares the existing gufo server: no extra memory.
-  [artdirector]="inkling-2-mini"
+  [artdirector]="qwen4-35b-a3b-q4"
 )
 # PROFILE_CONTEXT must equal the window the backends really serve: the
 # context of both Gufo profiles in environments/gufo/flake.nix. A larger
