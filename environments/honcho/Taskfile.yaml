@@ -10,6 +10,9 @@ vars:
   PG_LOG: "./pgdata/pg.log"
   HONCHO_REPO: "https://github.com/plastic-labs/honcho.git"
   VAR_DIR: "/var/lib/honcho"
+  EMBED_DIR: "/var/lib/honcho/embed"
+  EMBED_URL: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.f16.gguf"
+  EMBED_SHA256: "f7af6f66802f4df86eda10fe9bbcfc75c39562bed48ef6ace719a251cf1c2fdb"
   SCRIPT_DIR: "/usr/local/lib/honcho"
   SYSTEMD_DIR: "/etc/systemd/system"
 
@@ -24,7 +27,7 @@ tasks:
       - task: db:create
       - task: deps:install
       - task: db:migrate
-      - task: ollama:pull
+      - task: embed:install
 
   up:
     desc: "Start postgres then run api and deriver separately"
@@ -130,16 +133,22 @@ tasks:
     cmds:
       - uv sync --upgrade
 
-  ollama:pull:
-    desc: "Pull the embedding model used by honcho (nomic-embed-text)"
+  embed:install:
+    desc: "CPU embeddings for honcho: llama.cpp + nomic-embed-text v1.5 (768 dims) as honcho-embed on 127.0.0.1:8090"
     cmds:
-      - ollama pull nomic-embed-text
-      - echo "qwen3:32b should already be pulled. Skipping."
+      - sudo mkdir -p {{.EMBED_DIR}}
+      - sudo chown $(whoami) {{.EMBED_DIR}}
+      - nix build --max-jobs 1 --cores 4 nixpkgs#llama-cpp -o {{.EMBED_DIR}}/llama-cpp
+      - test -f {{.EMBED_DIR}}/nomic-embed-text.gguf || curl -fL -o {{.EMBED_DIR}}/nomic-embed-text.gguf.part {{.EMBED_URL}}
+      - test -f {{.EMBED_DIR}}/nomic-embed-text.gguf || (echo "{{.EMBED_SHA256}}  {{.EMBED_DIR}}/nomic-embed-text.gguf.part" | sha256sum -c - && mv {{.EMBED_DIR}}/nomic-embed-text.gguf.part {{.EMBED_DIR}}/nomic-embed-text.gguf)
+      - sudo cp systemd/honcho-embed.service {{.SYSTEMD_DIR}}/
+      - sudo systemctl daemon-reload
+      - sudo systemctl enable --now honcho-embed.service
 
-  ollama:check:
-    desc: "Verify Ollama models needed by honcho are available"
+  embed:check:
+    desc: "Check that the honcho embedding server answers with 768 dimensions"
     cmds:
-      - ollama list
+      - "curl -sf http://127.0.0.1:8090/v1/embeddings -H 'Content-Type: application/json' -d '{\"input\":\"check\"}' | python3 -c 'import json,sys; print(len(json.load(sys.stdin)[\"data\"][0][\"embedding\"]), \"dims\")'"
 
   systemd:install:
     desc: "Install scripts and units system-wide, init /var/lib/honcho, enable services"
@@ -180,6 +189,7 @@ tasks:
       - sudo cp systemd/honcho-postgres.service {{.SYSTEMD_DIR}}/
       - sudo cp systemd/honcho-api.service {{.SYSTEMD_DIR}}/
       - sudo cp systemd/honcho-deriver.service {{.SYSTEMD_DIR}}/
+      - sudo cp systemd/honcho-embed.service {{.SYSTEMD_DIR}}/
       - echo "Units installed to {{.SYSTEMD_DIR}}"
 
   systemd:var:
@@ -229,16 +239,16 @@ tasks:
   systemd:status:
     desc: "Show systemd status for all honcho units"
     cmds:
-      - systemctl status honcho-postgres.service honcho-api.service honcho-deriver.service
+      - systemctl status honcho-postgres.service honcho-api.service honcho-deriver.service honcho-embed.service
 
   systemd:logs:
     desc: "Follow logs for all honcho units"
     cmds:
-      - journalctl -f -u honcho-postgres.service -u honcho-api.service -u honcho-deriver.service
+      - journalctl -f -u honcho-postgres.service -u honcho-api.service -u honcho-deriver.service -u honcho-embed.service
 
   status:
     desc: "Show status of all services"
     cmds:
       - pg_ctl status -D {{.PGDATA}} || true
-      - ollama ps || true
+      - systemctl is-active honcho-embed.service || true
       - curl -sf http://localhost:8000/health | python3 -m json.tool || echo "honcho api not running"
